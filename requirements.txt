@@ -1,0 +1,5 @@
+# SentryLog AI runtime dependencies
+Flask>=3.0
+requests>=2.31
+# Optional: lets the traffic report read site names inside HTTP/3 (QUIC) traffic
+cryptography>=42

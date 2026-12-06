@@ -1,0 +1,19 @@
+# Results saved by the app (contain IPs, URLs and evidence from your uploads)
+sentrylog_results.json
+sentrylog_results.json.tmp
+
+# Downloaded by update_lists.py (large, re-downloadable, not shipped)
+data/threat_feed.txt
+
+# Put your OWN Wireshark captures and logs here. Never commit them:
+# they contain your IP addresses, the sites you visited and possibly logins.
+# (The fake samples in sample_logs/ are meant to be committed.)
+my_captures/
+
+# Secrets (your Groq API key goes in an environment variable, never in code)
+.env
+
+# Python clutter
+__pycache__/
+*.pyc
+output/
