@@ -1,0 +1,11 @@
+{
+  "attackers": {
+    "203.0.113.45": "brute_force",
+    "198.51.100.7": "brute_force",
+    "192.0.2.88": "port_scan",
+    "198.51.100.200": "port_scan"
+  },
+  "benign_near_miss": [
+    "192.0.2.200"
+  ]
+}

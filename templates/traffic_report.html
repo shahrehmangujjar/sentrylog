@@ -1,0 +1,312 @@
+{% extends "base.html" %}
+{% from "_macros.html" import term, export_menu, ask_box %}
+{% set t = r.traffic %}
+{% set s = t.summary %}
+{% block title %}Traffic report: {{ r.summary.source_name }} | SentryLog AI{% endblock %}
+
+{% block nav %}
+<nav aria-label="Sections" class="sections">
+  <a href="#websites">Websites</a>
+  <a href="#trackers">Trackers</a>
+  <a href="#insecure">Unencrypted</a>
+  <a href="#threats">Threats</a>
+  <a href="#countries">Map</a>
+  <a href="#apps">Apps</a>
+  <a href="#network">Network</a>
+  <a href="#ask">Ask</a>
+</nav>
+{% endblock %}
+
+{% macro flag_tag(flag) -%}
+  {%- if flag == 'threat' %}<span class="tag alert">&#9888; Blocklisted</span>
+  {%- elif flag == 'random' %}<span class="tag alert">&#9888; Random-looking</span>
+  {%- elif flag == 'tracker' %}<span class="tag warn">&#9673; Tracker</span>
+  {%- elif flag == 'insecure' %}<span class="tag warn">&#9888; Not encrypted</span>
+  {%- endif %}
+{%- endmacro %}
+
+{% block content %}
+<section class="head">
+  <p class="kicker"><a href="{{ url_for('results', rid=r.id) }}">&larr; Attack analysis</a></p>
+  <div class="head-row">
+    <h1>Traffic report: <span class="mono">{{ r.summary.source_name }}</span></h1>
+    {{ export_menu(url_for('export_traffic_csv', rid=r.id), url_for('export_json', rid=r.id),
+                   url_for('report_download', rid=r.id), "Websites list for Excel (CSV)") }}
+  </div>
+  <p class="sub">{{ s.start }} &middot; {{ s.span }} of traffic &middot; {{ t.devices|length }} {{ term("device(s)", "Device") }} on your network:
+    <span class="mono">{{ t.devices|join(', ') }}</span></p>
+
+  <div class="cards">
+    {% for c in t.cards %}
+    <a class="card {{ c.level }}" href="#{{ c.id }}">
+      <span class="card-title">{{ c.title }}</span>
+      <span class="card-value">{{ c.value }}</span>
+      <span class="card-text">{{ c.text }}</span>
+    </a>
+    {% endfor %}
+  </div>
+
+  {% if t.insecure.logins %}
+  <div class="alert-box" role="alert">
+    <h2 class="inline-h">&#9888; {{ t.insecure.logins|length }} password(s) were sent without encryption</h2>
+    <p>Anyone on the same Wi-Fi, the router or the internet provider could have read
+      {{ 'it' if t.insecure.logins|length == 1 else 'them' }}. SentryLog hides the passwords in this report,
+      but the real ones were exposed on the network: change them.
+      <a href="#insecure">See which logins were exposed</a>.</p>
+  </div>
+  {% endif %}
+
+  <div class="summary-box">
+    <h2 class="inline-h">In short</h2>
+    <p>{{ t.ai.text }}</p>
+    <p class="muted small">Written by: {{ t.ai.source|ai_name }}.{% if t.ai.note %} {{ t.ai.note }}{% endif %}</p>
+  </div>
+</section>
+
+<section id="websites" aria-labelledby="websites-h">
+  <h2 id="websites-h">Websites visited</h2>
+  <p class="sub">Each row is one visit: connections to the same site close together in time.
+    For {{ term("HTTPS") }} the site name is read from the {{ term("handshake") }}, which is not encrypted. The pages you opened
+    on an HTTPS site are encrypted, so they can't be seen. Only plain-{{ term("HTTP") }} pages are listed in full below.
+    Click a column name to sort.</p>
+  {% if t.visits %}
+  <div class="table-scroll">
+  <table class="flags sortable">
+    <thead><tr><th scope="col">Time</th><th scope="col">Site</th><th scope="col">Device</th><th scope="col">How long</th><th scope="col" class="num">Data</th><th scope="col">Note</th></tr></thead>
+    <tbody>
+    {% for v in t.visits %}
+      <tr><td class="mono" data-sort="{{ v.start }}">{{ v.time }}</td><th scope="row">{{ v.label }}</th><td class="mono" data-sort="{{ v.device|ipkey }}">{{ v.device }}</td>
+        <td data-sort="{{ v.end - v.start }}">{{ v.duration }}</td><td class="num" data-sort="{{ v.bytes }}">{{ v.data }}</td><td>{{ flag_tag(v.flag) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="empty">No website traffic was found in this capture.</p>{% endif %}
+
+  <details class="more">
+    <summary>All {{ t.sites|length }} sites in detail (exact names, how we know, countries)</summary>
+    <div class="table-scroll">
+    <table class="flags sortable">
+      <thead><tr><th scope="col">First seen</th><th scope="col">Site</th><th scope="col">Exact names</th><th scope="col">How we know the name</th><th scope="col">Country</th><th scope="col" class="num">Connections</th><th scope="col" class="num">Data</th></tr></thead>
+      <tbody>
+      {% for x in t.sites %}
+        <tr><td class="mono" data-sort="{{ x.first }}">{{ x.time }}</td><th scope="row">{{ x.label }}{% if x.kind %}<br><span class="muted small">{{ x.kind }}</span>{% endif %}</th>
+          <td class="mono small">{{ x.names|join(', ') or '(no name)' }}</td><td class="small">{{ x.how|join(', ') or 'IP address only' }}</td>
+          <td class="small">{{ x.countries|join(', ') }}</td><td class="num">{{ x.connections }}</td><td class="num" data-sort="{{ x.bytes }}">{{ x.data }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </details>
+
+  <h3>Pages opened without encryption (HTTP)</h3>
+  {% if t.pages %}
+  <ul class="pages">
+    {% for p in t.pages %}<li><span class="mono">{{ p.time }}</span> {{ p.method }} <span class="mono url">{{ p.url }}</span>{% if p.password_hidden %} <span class="tag alert">&#9888; Password sent in the address (hidden here)</span>{% endif %}</li>{% endfor %}
+  </ul>
+  {% else %}<p class="empty">None. Every website in this capture used HTTPS.</p>{% endif %}
+</section>
+
+<section id="trackers" aria-labelledby="trackers-h">
+  <h2 id="trackers-h">{{ term("Trackers", "Tracker") }}</h2>
+  <p class="sub">Companies that follow you across websites to show ads or measure what you do.
+    Websites load them in the background, so you never visit them on purpose.
+    An ad blocker such as uBlock Origin stops most of them.</p>
+  {% if t.trackers %}
+  <div class="table-scroll">
+  <table class="flags sortable">
+    <thead><tr><th scope="col">Company</th><th scope="col">Type</th><th scope="col">Domains contacted</th><th scope="col">First seen</th></tr></thead>
+    <tbody>
+    {% for c in t.trackers %}
+      <tr><th scope="row">{{ c.company }}</th><td>{{ c.categories|join(', ') }}</td>
+        <td class="mono small">{{ c.domains|join(', ') }}</td><td class="mono">{{ c.time }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="empty ok">&#10003; No known trackers were contacted.</p>{% endif %}
+  <p class="muted small">Tracker list: Disconnect (CC BY-NC-SA 4.0). Update it with <code>py update_lists.py</code>.</p>
+</section>
+
+<section id="insecure" aria-labelledby="insecure-h">
+  <h2 id="insecure-h">Sent without {{ term("encryption", "Unencrypted") }}</h2>
+  <p class="sub">Anything sent without encryption can be read by anyone on the same Wi-Fi, the router, or your internet provider.
+    Passwords are hidden here: SentryLog only shows that one was exposed.</p>
+  {% set ins = t.insecure %}
+  {% if ins.logins %}
+  <h3>Exposed logins</h3>
+  <div class="table-scroll">
+  <table class="flags">
+    <thead><tr><th scope="col">Time</th><th scope="col">Service</th><th scope="col">Where</th><th scope="col">Username</th><th scope="col">What was exposed</th></tr></thead>
+    <tbody>
+    {% for l in ins.logins %}
+      <tr class="risk-high"><td class="mono">{{ l.time }}</td><th scope="row">{{ l.service }}</th><td class="mono small">{{ l.where }}</td>
+        <td class="mono">{{ l.user }}</td><td>{{ l.how }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="fix"><strong>What to do:</strong> change these passwords, and only log in on sites whose address starts with <code>https://</code>.
+    Use SFTP instead of FTP, and email apps set to SSL/TLS.</p>
+  {% endif %}
+  {% if ins.http_sites %}
+  <h3>Websites without HTTPS</h3>
+  <ul class="pages">{% for h in ins.http_sites %}<li><span class="mono">{{ h.host }}</span>: {{ h.requests }} request(s)</li>{% endfor %}</ul>
+  {% endif %}
+  {% if ins.services %}
+  <h3>Unencrypted services</h3>
+  <ul class="pages">{% for v in ins.services %}<li>{{ v.service }} to <span class="mono">{{ v.server }}:{{ v.port }}</span> ({{ v.sessions }} session(s))</li>{% endfor %}</ul>
+  {% endif %}
+  {% if not (ins.logins or ins.http_sites or ins.services) %}<p class="empty ok">&#10003; Everything in this capture was encrypted.</p>{% endif %}
+</section>
+
+<section id="threats" aria-labelledby="threats-h">
+  <h2 id="threats-h">{{ term("Blocklisted") }} domains and IPs</h2>
+  <p class="sub">Addresses that security researchers have reported as malware, phishing or botnet servers.</p>
+  {% set th = t.threats %}
+  {% if th.matches %}
+  <div class="table-scroll">
+  <table class="flags sortable">
+    <thead><tr><th scope="col">First seen</th><th scope="col">Address</th><th scope="col">What happened</th><th scope="col">Device</th><th scope="col">Which list</th></tr></thead>
+    <tbody>
+    {% for m in th.matches %}
+      <tr class="risk-high"><td class="mono">{{ m.time }}</td><th scope="row" class="mono">{{ m.indicator }}</th>
+        <td>{{ m.how|join(', ') }} ({{ m.times }} times)</td><td class="mono">{{ m.devices|join(', ') }}</td><td class="small">{{ m.source }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="fix"><strong>What to do:</strong> scan that device for malware, and look at the
+    <a href="#apps">Apps</a> section to see which kind of program made the connection.</p>
+  <h3>Block them</h3>
+  <p class="sub">Copy a command into an Administrator terminal on the affected device. Nothing is run for you.</p>
+  {% for m in th.matches %}
+  <div class="rule">
+    <h4 class="mono">{{ m.indicator }}</h4>
+    {% if m.block %}
+      {% if m.block.caution %}<p class="caution">{{ m.block.caution }}</p>{% endif %}
+      {% for label, key in (("Windows (run as Administrator)", "windows"), ("Linux, ufw", "ufw"), ("Linux, iptables", "iptables")) %}
+      <p class="cmd-label">{{ label }}</p>
+      <div class="cmd">
+        <code id="tb-{{ key }}-{{ loop.index }}-{{ m.indicator|replace('.', '-')|replace(':', '-') }}">{{ m.block[key] }}</code>
+        <button type="button" class="btn small" data-copy="tb-{{ key }}-{{ loop.index }}-{{ m.indicator|replace('.', '-')|replace(':', '-') }}" aria-label="Copy the {{ label }} command">Copy</button>
+      </div>
+      {% endfor %}
+    {% elif m.hosts_line %}
+      <p class="small">Stop every program on the device from finding this domain: add this line to the hosts file
+        (Windows: <code>C:\Windows\System32\drivers\etc\hosts</code>, Linux: <code>/etc/hosts</code>, edit as Administrator).</p>
+      <div class="cmd">
+        <code id="th-{{ loop.index }}">{{ m.hosts_line }}</code>
+        <button type="button" class="btn small" data-copy="th-{{ loop.index }}" aria-label="Copy the hosts file line for {{ m.indicator }}">Copy</button>
+      </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% else %}<p class="empty ok">&#10003; Nothing in this capture is on a blocklist.</p>{% endif %}
+  <p class="muted small">Lists checked: {% for l in th.lists %}{{ l.name }} ({{ l.entries }} entries){% if not loop.last %}, {% endif %}{% endfor %}.
+    {% if not th.real_feed %}<strong>Only your own list was checked.</strong> Run <code>py update_lists.py</code> to download the real abuse.ch threat feeds.{% endif %}</p>
+
+  <h3 id="random">{{ term("Random-looking") }} domain names</h3>
+  <p class="sub">Malware often makes up names like <span class="mono">xk3j9q2l.com</span> to find its server, and most of them don't exist,
+    so the lookup fails. Normal websites have names people can read.</p>
+  {% set rd = t.random_domains %}
+  {% if rd.domains %}
+  <div class="table-scroll">
+  <table class="flags sortable">
+    <thead><tr><th scope="col">Time</th><th scope="col">Name</th><th scope="col">Randomness</th><th scope="col">Why</th><th scope="col">Lookup</th></tr></thead>
+    <tbody>
+    {% for d in rd.domains %}
+      <tr><td class="mono">{{ d.time }}</td><th scope="row" class="mono">{{ d.name }}</th>
+        <td data-sort="{{ d.score }}"><span class="meter" aria-hidden="true"><span class="meter-fill" data-w="{{ d.score }}"></span></span> {{ d.score }}/100</td>
+        <td class="small">{{ d.reasons|join(', ') }}</td><td>{{ 'Failed (name does not exist)' if d.failed else 'Worked' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="empty ok">&#10003; No random-looking domain names.</p>{% endif %}
+  {% if rd.failed_lookups %}<p class="muted small">Failed lookups per device: {% for dev, n in rd.failed_by_device.items() %}<span class="mono">{{ dev }}</span>: {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+</section>
+
+<section id="countries" aria-labelledby="countries-h">
+  <h2 id="countries-h">Where your data went</h2>
+  <p class="sub">Darker countries received more data. This shows where each server's network is registered. Big services
+    like Google often answer from a server near you, so treat it as a rough picture.</p>
+  <div class="map-wrap">
+    <svg id="world-map" role="img" aria-labelledby="map-title" viewBox="0 0 1000 470" preserveAspectRatio="xMidYMid meet">
+      <title id="map-title">World map: data sent to and received from each country</title>
+    </svg>
+    <div id="map-tip" class="tip" hidden></div>
+    <div id="map-legend" class="legend" aria-hidden="true"></div>
+  </div>
+  <div class="table-scroll">
+  <table class="flags sortable">
+    <thead><tr><th scope="col">Country</th><th scope="col" class="num">Data</th><th scope="col" class="num">Connections</th><th scope="col">Sites</th></tr></thead>
+    <tbody>
+    {% for c in t.countries %}
+      <tr><th scope="row">{{ c.name }}</th><td class="num" data-sort="{{ c.up + c.down }}">{{ c.data }}</td><td class="num">{{ c.connections }}</td><td class="small">{{ c.sites[:8]|join(', ') }}{% if c.sites|length > 8 %} and {{ c.sites|length - 8 }} more{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if not t.stats.geo_available %}<p class="notice">The country table (data/geo_ipv4.csv.gz) is missing. Run <code>py update_lists.py</code>.</p>{% endif %}
+</section>
+
+<section id="apps" aria-labelledby="apps-h">
+  <h2 id="apps-h">Which programs made connections</h2>
+  <p class="sub">Every program says "hello" to a website in its own way. That hello is not encrypted, so it works like a fingerprint
+    (called {{ term("JA4") }}). The same fingerprint on many sites means the same program.
+    The name is an educated guess from the shape of the hello.</p>
+  {% if t.apps %}
+  <div class="app-grid">
+    {% for a in t.apps %}
+    <article class="app {% if a.warning %}bad{% endif %}">
+      <h3>{{ a.guess }}</h3>
+      {% if a.warning %}<p class="tag alert">&#9888; {{ a.warning }}</p>{% endif %}
+      <p class="small">{{ a.connections }} connection(s) from <span class="mono">{{ a.devices|join(', ') }}</span></p>
+      <p class="small">Sites: {{ a.top_sites|join(', ') }}</p>
+      <p class="mono tiny muted">{{ a.ja4 }}</p>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}<p class="empty">No encrypted connections with a readable hello were found.</p>{% endif %}
+</section>
+
+<section id="network" aria-labelledby="network-h">
+  <h2 id="network-h">Who talked to whom</h2>
+  <p class="sub">Your devices are in the middle and the {{ t.graph.nodes|length - t.devices|length }} busiest sites are around them.
+    Bigger circles and thicker lines mean more data. Hover a circle for details.</p>
+  <div class="graph-wrap">
+    <svg id="net-graph" role="img" aria-labelledby="net-title" viewBox="0 0 900 620" preserveAspectRatio="xMidYMid meet">
+      <title id="net-title">Network picture of devices and the sites they contacted</title>
+    </svg>
+    <div id="net-tip" class="tip" hidden></div>
+  </div>
+  <ul class="key" aria-label="Colour key">
+    <li><span class="dot device"></span>Your device</li>
+    <li><span class="dot site"></span>Normal site</li>
+    <li><span class="dot tracker"></span>&#9673; Tracker</li>
+    <li><span class="dot insecure"></span>&#9888; Not encrypted</li>
+    <li><span class="dot random"></span>&#9888; Random-looking</li>
+    <li><span class="dot threat"></span>&#9888; Blocklisted</li>
+  </ul>
+</section>
+
+<section id="limits" aria-labelledby="limits-h">
+  <h2 id="limits-h">What this report can and can't see</h2>
+  <ul class="plain">
+    <li><strong>Can see:</strong> which sites were contacted, when, how much data, and anything sent without encryption.</li>
+    <li><strong>Can't see:</strong> the pages, messages or files inside HTTPS. Those stay encrypted.</li>
+    <li>Some sites hide even their name ({{ term("Encrypted Client Hello") }}). They appear as "Unnamed server" with their IP address.</li>
+    {% if not t.stats.quic_readable and t.stats.quic_connections %}<li>{{ t.stats.quic_connections }} HTTP/3 ({{ term("QUIC") }}) connection(s) could not be named. Run <code>pip install cryptography</code> to read them.</li>{% endif %}
+    <li>Only analyze traffic from your own devices, or with the owner's permission.</li>
+  </ul>
+  <p class="muted small">{{ t.stats.packets }} packets read, {{ s.connections }} connections, {{ s.lookups }} {{ term("DNS lookups", "DNS lookup") }}{% if t.stats.quic_connections %}, {{ t.stats.quic_named }} of {{ t.stats.quic_connections }} QUIC connections named{% endif %}.
+    {% if t.stats.truncated_file %}The file looks cut off, so only the readable part was used.{% endif %}</p>
+</section>
+
+{{ ask_box(r.id) }}
+<script type="application/json" id="traffic-data">{{ {"countries": t.countries, "graph": t.graph, "map_url": url_for('static', filename='world_map.json')}|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}<script src="{{ url_for('static', filename='traffic.js') }}"></script>
+<script src="{{ url_for('static', filename='copy.js') }}"></script>{% endblock %}

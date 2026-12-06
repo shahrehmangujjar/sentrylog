@@ -1,0 +1,14 @@
+# my_blocklist.txt - your own list of bad domains and IP addresses.
+#
+# One domain or IP per line. Anything after "#" is a comment.
+# A domain also matches its subdomains (evil.example matches www.evil.example).
+#
+# The traffic report checks every capture against this file AND against
+# data/threat_feed.txt (real abuse.ch feeds, created by: python update_lists.py).
+#
+# The two entries below are DEMO entries used by the sample browsing capture.
+# They use reserved names/addresses (.example and 203.0.113.x), so they can
+# never match real traffic. Delete them if you like.
+
+malware-c2.example      # demo: fake command-and-control server
+203.0.113.66            # demo: its IP address

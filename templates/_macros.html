@@ -1,0 +1,62 @@
+{# Small pieces shared by the result pages. Import with:
+   {% from "_macros.html" import term, export_menu, level_filter %} #}
+
+{# A technical word with a dotted underline. Hover, tap or Tab to it to read
+   its meaning (glossary.py). "key" is the attack type or glossary word to look
+   up; it defaults to the word itself. Without JavaScript the browser's own
+   tooltip (title) still shows the meaning. #}
+{% macro term(word, key=None) -%}
+{%- set text = meaning(key or word) -%}
+{%- if text -%}<span class="term" tabindex="0" title="{{ text }}">{{ word }}</span>
+{%- else -%}{{ word }}{%- endif -%}
+{%- endmacro %}
+
+{# The "Save / Export" button: one click shows the choices. #}
+{% macro export_menu(csv_url, json_url, md_url=None, csv_text="Table for Excel (CSV)") %}
+<details class="export-menu">
+  <summary class="btn quiet small"><span aria-hidden="true">&#8615;</span> Save / Export</summary>
+  <ul class="export-list">
+    <li data-print-item hidden>
+      <button type="button" class="export-item" data-print>
+        <strong>Print or save as PDF</strong><span>A clean copy of this page</span>
+      </button>
+    </li>
+    <li><a class="export-item" href="{{ csv_url }}" download>
+      <strong>{{ csv_text }}</strong><span>Opens in Excel or Google Sheets</span></a></li>
+    <li><a class="export-item" href="{{ json_url }}" download>
+      <strong>All data (JSON)</strong><span>For other programs and scripts</span></a></li>
+    {% if md_url %}<li><a class="export-item" href="{{ md_url }}" download>
+      <strong>Text report (Markdown)</strong><span>The security report below, as a file</span></a></li>{% endif %}
+  </ul>
+</details>
+{% endmacro %}
+
+{# Buttons "All / High / Medium / Low" above a list. static/table.js fills
+   them in and only shows them when the list has more than one level. #}
+{% macro level_filter(target_id, what="findings") %}
+<div class="filter-bar" data-filter-for="{{ target_id }}" data-what="{{ what }}" hidden></div>
+{% endmacro %}
+
+{# "Ask about this result": static/ask.js sends the question to /ask/<id>.
+   The AI answers when it is available, otherwise built-in answers are used. #}
+{% macro ask_box(rid) %}
+<section id="ask" class="ask-box" aria-labelledby="ask-h" data-ask-url="{{ url_for('ask', rid=rid) }}">
+  <h2 id="ask-h">Ask about this result</h2>
+  <p class="sub">Ask anything about these findings or about an attack, for example "What is DDoS?".
+    The AI answers when it is available. Without it, SentryLog finds the closest built-in answer.</p>
+  <div class="ask-chips" hidden>
+    {% for q in ("What is the most dangerous finding?", "Explain this result in simple words",
+                 "How do I block an address?", "Could this be a false alarm?") %}
+    <button type="button" class="filter-btn ask-chip">{{ q }}</button>
+    {% endfor %}
+  </div>
+  <div class="ask-log" aria-live="polite"></div>
+  <form class="ask-form" hidden>
+    <label class="sr" for="ask-q">Your question</label>
+    <input id="ask-q" name="question" type="text" maxlength="300" autocomplete="off"
+           placeholder="Type a question, e.g. how does a port scan work?">
+    <button class="btn primary" type="submit">Ask</button>
+  </form>
+  <noscript><p class="muted">The question box needs JavaScript.</p></noscript>
+</section>
+{% endmacro %}

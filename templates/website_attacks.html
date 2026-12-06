@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% from "_macros.html" import term, export_menu, level_filter, ask_box %}
+{% set r = result %}
+{% block title %}Website attacks | SentryLog AI{% endblock %}
+
+{% block content %}
+<section class="head">
+  <h1>Website attacks</h1>
+  <p class="sub">Upload an Apache or Nginx {{ term("access log", "Access log") }}. SentryLog looks for
+    {{ term("SQL injection", "sql_injection") }}, {{ term("XSS", "xss") }}, {{ term("command injection", "command_injection") }},
+    {{ term("directory traversal", "path_traversal") }}, {{ term("login brute force", "brute_force_login") }},
+    {{ term("HTTP floods", "http_flood") }} (from one address or {{ term("many", "distributed_http_flood") }}),
+    {{ term("SSRF", "ssrf") }}, {{ term("webshells", "webshell") }}, {{ term("sensitive-file probes", "sensitive_path") }}
+    and {{ term("automated user agents", "suspicious_user_agent") }}, and reports requests it cannot read.</p>
+
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+  <form class="upload" method="post" action="{{ url_for('website_index') }}" enctype="multipart/form-data">
+    <label class="drop" for="accesslog">
+      <span class="drop-title">Choose an access log</span>
+      <span class="drop-hint">.log or .txt, up to 5 MB</span>
+      <input id="accesslog" name="accesslog" type="file" accept=".log,.txt,text/plain" required>
+    </label>
+    <button class="btn primary" type="submit">Analyze access log</button>
+  </form>
+  <p class="fine">The uploaded file itself is not saved. The results (addresses, a few sample log lines, web addresses with passwords hidden) are kept on this computer in <code>sentrylog_results.json</code> so they survive a restart; delete that file to remove them.</p>
+</section>
+
+{% if r %}
+<section aria-labelledby="website-summary-h">
+  <div class="head-row">
+    <h2 id="website-summary-h">Findings</h2>
+    {{ export_menu(url_for('export_csv', rid=r.id), url_for('export_json', rid=r.id), None, "Findings table for Excel (CSV)") }}
+  </div>
+  <dl class="figures">
+    <div><dt>Requests parsed</dt><dd>{{ r.total_requests }}</dd></div>
+    <div><dt>Findings</dt><dd>{{ r.findings|length }}</dd></div>
+    <div><dt>High severity</dt><dd>{{ r.high }}</dd></div>
+    <div><dt>Skipped lines</dt><dd>{{ r.skipped }}</dd></div>
+  </dl>
+  {% if r.password_requests %}
+  <div class="alert-box" role="alert">
+    <h3 class="inline-h">&#9888; {{ r.password_requests }} request(s) sent a password inside the web address</h3>
+    <p>Web addresses are written to server logs (like this one), browser history and proxies, so these
+      passwords are exposed. SentryLog hides them below. Change these passwords, and fix the login form so it
+      sends the password in a POST request over HTTPS, never in the address.</p>
+    <ul class="pages">
+      {% for e in r.password_examples %}<li><span class="mono">{{ e.ip }}</span> <span class="mono url">{{ e.request }}</span></li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  <p class="sub">One card per attacker, worst first. Open a card to see everything that address did;
+    each attack has its own timeline and recommended fix, and the block commands are shown once per address.</p>
+
+  {{ level_filter("website-findings", "attackers") }}
+  <div class="finding-list" id="website-findings">
+    <div class="finding-cols" aria-hidden="true">
+      <span>Source IP</span><span>Attacks</span><span>Pages</span><span>Log lines</span><span>Worst</span>
+    </div>
+    {% for g in r.groups %}
+    {% set gsev = g.worst|lower %}
+    <details class="finding attacker sev-{{ gsev }}" data-level="{{ gsev }}">
+      <summary>
+        <span class="f-ip mono">{{ g.ip or 'Many addresses' }}</span>
+        <span class="f-attack">{{ g.attacks|join(', ') }}</span>
+        <span class="f-end mono">{{ g.endpoints[:3]|join(', ') }}{% if g.endpoints|length > 3 %} &hellip;{% endif %}</span>
+        <span class="f-hits">{{ g.hits }}</span>
+        <span class="f-sev"><span class="badge sev">{{ g.worst }}</span></span>
+      </summary>
+
+      <div class="f-body">
+        <p class="attacker-did"><strong>{{ 'What this address did' if g.ip else 'What happened' }}
+          ({{ g.attacks|length }} attack{{ '' if g.attacks|length == 1 else 's' }}):</strong></p>
+
+        {% for f in r.findings if f.id in g.finding_ids %}
+        {% set sev = f.severity|lower %}
+        <details class="finding sub-finding sev-{{ sev }}"{% if loop.first %} open{% endif %}>
+          <summary>
+            <span class="f-ip mono">{{ f.source_ip or '' }}</span>
+            <span class="f-attack">{{ f.attack_name }}</span>
+            <span class="f-end mono">{{ f.endpoint }}</span>
+            <span class="f-hits">{{ f.hit_count }}</span>
+            <span class="f-sev"><span class="badge sev">{{ f.severity }}</span></span>
+          </summary>
+          <div class="f-body">
+            <ol class="tl">
+              <li class="tl-item">
+                <span class="tl-dot {{ 'red' if sev == 'high' else 'orange' }}" aria-hidden="true">!</span>
+                <div class="tl-card head-card">
+                  <p class="tl-when">{{ f.when }}</p>
+                  <dl class="tl-rows">
+                    <div><dt>Attack</dt><dd>{{ term(f.attack_name, f.type) }}</dd></div>
+                    <div><dt>Attacker IP</dt><dd class="mono">{{ f.source_ip or 'many addresses' }}</dd></div>
+                    <div><dt>Target</dt><dd class="mono">{{ f.endpoint }}</dd></div>
+                    <div><dt>Request count</dt><dd>{{ f.hit_count }}</dd></div>
+                    <div><dt>{{ term("Severity") }}</dt><dd><span class="chip lvl-{{ sev }}">{{ f.severity }}</span> <span class="muted">({{ term(f.confidence, "Confidence") }})</span></dd></div>
+                    {% if f.why %}<div class="why-row"><dt>Why it was flagged</dt><dd>{{ f.why }}</dd></div>{% endif %}
+                    {% if f.duration %}<div><dt>Lasted</dt><dd>{{ f.duration }}</dd></div>{% endif %}
+                  </dl>
+                </div>
+              </li>
+
+              {% for e in f.timeline %}
+              <li class="tl-item">
+                <span class="tl-dot blue" aria-hidden="true">&rsaquo;</span>
+                <div class="tl-card">
+                  <dl class="tl-rows">
+                    <div class="when-row"><dt>{{ e.label }}</dt><dd>{{ e.time }}</dd></div>
+                    <div><dt>Request</dt><dd class="mono">{{ e.request }}</dd></div>
+                    {% if e.status %}<div><dt>{{ term("Response", "Status code") }}</dt><dd>{{ e.status }}</dd></div>{% endif %}
+                    {% if e.agent %}<div><dt>Browser / tool</dt><dd class="agent-full">{{ e.agent }}</dd></div>{% endif %}
+                  </dl>
+                </div>
+              </li>
+              {% endfor %}
+
+              {% if f.not_shown %}
+              <li class="tl-item">
+                <span class="tl-dot grey" aria-hidden="true">&hellip;</span>
+                <div class="tl-card quiet-card">
+                  <p><strong>{{ f.not_shown }} more request{{ '' if f.not_shown == 1 else 's' }}</strong> of the same kind are in the log. Only a sample is shown above.</p>
+                </div>
+              </li>
+              {% endif %}
+
+              <li class="tl-item">
+                <span class="tl-dot teal" aria-hidden="true">i</span>
+                <div class="tl-card">
+                  <dl class="tl-rows">
+                    <div class="stack"><dt>What happened</dt><dd>{{ f.explanation }}</dd></div>
+                  </dl>
+                </div>
+              </li>
+
+              {% if f.recommendation %}
+              <li class="tl-item last">
+                <span class="tl-dot green" aria-hidden="true">&#10003;</span>
+                <div class="tl-card fix-card">
+                  <dl class="tl-rows">
+                    <div class="stack"><dt>Recommended fix</dt><dd>{{ f.recommendation }}</dd></div>
+                    <div class="by-row"><dt>Written by</dt><dd>{{ f.fix_by }}</dd></div>
+                  </dl>
+                </div>
+              </li>
+              {% endif %}
+            </ol>
+          </div>
+        </details>
+        {% endfor %}
+
+        {% if g.block %}
+        <div class="tl-card fix-card group-block">
+          <p class="block-h"><strong>Block {{ g.block.ip }}</strong> (copy one command; nothing is run for you)</p>
+          {% if g.block.caution %}<p class="caution">{{ g.block.caution }}</p>{% endif %}
+          {% set gi = loop.index %}
+          {% for label, key, tool in (("Linux", "ufw", "ufw"), ("Linux", "iptables", "iptables"), ("Windows", "windows", "netsh")) %}
+          <p class="cmd-label">{{ label }}, {{ term(tool) }}{% if key == 'windows' %} (run as Administrator){% endif %}</p>
+          <div class="cmd">
+            <code id="blk-{{ key }}-{{ gi }}">{{ g.block[key] }}</code>
+            <button type="button" class="btn small" data-copy="blk-{{ key }}-{{ gi }}" aria-label="Copy the {{ label }} {{ tool }} command for {{ g.block.ip }}">Copy</button>
+          </div>
+          {% endfor %}
+        </div>
+        {% elif not g.ip %}
+        <p class="muted">No block command: this came from many addresses, so blocking one would not help.</p>
+        {% endif %}
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+</section>
+{{ ask_box(r.id) }}
+{% else %}
+<section aria-labelledby="website-empty-h">
+  <h2 id="website-empty-h" class="sr">No analysis yet</h2>
+  <p class="empty">Upload an access log above to see the ranked findings. The sample log in <code>sample_logs/sample_access.log</code> contains both normal and attack traffic if you want to try it locally.</p>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}<script src="{{ url_for('static', filename='copy.js') }}"></script>{% endblock %}

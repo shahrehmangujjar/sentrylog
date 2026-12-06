@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SentryLog AI{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="{{ url_for('index') }}">SentryLog AI</a>
+      {% block nav %}
+      <nav aria-label="Main" class="sections">
+        <a href="{{ url_for('index', type='firewall') }}">Firewall log</a>
+        <a href="{{ url_for('index', type='website') }}">Website log</a>
+        <a href="{{ url_for('index', type='capture') }}">Wireshark capture</a>
+        <a href="{{ url_for('ai_status_page') }}">AI status</a>
+      </nav>
+      {% endblock %}
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="wrap foot">
+    <p>SentryLog AI gives recommendations only. No rule is ever applied to a live system.</p>
+    <p class="muted">Version: {{ app_version }} &middot; <a href="{{ url_for('ai_status_page') }}">AI status</a></p>
+  </footer>
+  <script src="{{ url_for('static', filename='busy.js') }}"></script>
+  <script src="{{ url_for('static', filename='terms.js') }}"></script>
+  <script src="{{ url_for('static', filename='menu.js') }}"></script>
+  <script src="{{ url_for('static', filename='table.js') }}"></script>
+  <script src="{{ url_for('static', filename='ask.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

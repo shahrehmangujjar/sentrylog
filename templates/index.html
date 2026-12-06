@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="intro">
+  <div class="intro-text">
+    <h1>What do you want to check?</h1>
+    <p class="lede">Pick the kind of file first. SentryLog then reads it the right way, flags the attacks, and explains them. Nothing is applied to your firewall.</p>
+
+    <div class="choices" role="group" aria-label="Choose what to check">
+      <a class="choice {% if kind == 'firewall' %}on{% endif %}" href="{{ url_for('index', type='firewall') }}" {% if kind == 'firewall' %}aria-current="true"{% endif %}>
+        <strong>Firewall log</strong>
+        <span>UFW or iptables file with SRC= and DPT=</span>
+      </a>
+      <a class="choice {% if kind == 'website' %}on{% endif %}" href="{{ url_for('index', type='website') }}" {% if kind == 'website' %}aria-current="true"{% endif %}>
+        <strong>Website access log</strong>
+        <span>Apache or Nginx file with "GET /..." lines</span>
+      </a>
+      <a class="choice {% if kind == 'capture' %}on{% endif %}" href="{{ url_for('index', type='capture') }}" {% if kind == 'capture' %}aria-current="true"{% endif %}>
+        <strong>Wireshark capture</strong>
+        <span>.pcap or .pcapng file saved from Wireshark</span>
+      </a>
+    </div>
+
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+    {% if kind == 'firewall' %}
+    <form class="upload" method="post" action="{{ url_for('analyze') }}" enctype="multipart/form-data">
+      <label class="drop" for="logfile">
+        <span class="drop-title">Choose a firewall log</span>
+        <span class="drop-hint">.log or .txt, up to 5 MB</span>
+        <input id="logfile" name="logfile" type="file" accept=".log,.txt,text/plain" required>
+      </label>
+      <button class="btn primary" type="submit">Analyze firewall log</button>
+    </form>
+    <form class="sample" method="post" action="{{ url_for('use_sample') }}">
+      <button class="btn quiet" type="submit">No log handy? Analyze the sample firewall log</button>
+    </form>
+    <p class="fine">The uploaded file itself is not saved. The results (addresses, a few sample log lines, web addresses with passwords hidden) are kept on this computer in <code>sentrylog_results.json</code> so they survive a restart; delete that file to remove them.</p>
+
+    {% elif kind == 'website' %}
+    <form class="upload" method="post" action="{{ url_for('website_analyze') }}" enctype="multipart/form-data">
+      <label class="drop" for="accesslog">
+        <span class="drop-title">Choose a website access log</span>
+        <span class="drop-hint">.log or .txt, up to 5 MB</span>
+        <input id="accesslog" name="accesslog" type="file" accept=".log,.txt,text/plain" required>
+      </label>
+      <button class="btn primary" type="submit">Analyze access log</button>
+    </form>
+    <form class="sample" method="post" action="{{ url_for('use_sample_website') }}">
+      <button class="btn quiet" type="submit">No log handy? Analyze the sample website log</button>
+    </form>
+    <p class="fine">The uploaded file itself is not saved. The results (addresses, a few sample log lines, web addresses with passwords hidden) are kept on this computer in <code>sentrylog_results.json</code> so they survive a restart; delete that file to remove them.</p>
+
+    {% elif kind == 'capture' %}
+    <form class="upload" method="post" action="{{ url_for('capture_analyze') }}" enctype="multipart/form-data">
+      <label class="drop" for="capturefile">
+        <span class="drop-title">Choose a Wireshark capture</span>
+        <span class="drop-hint">.pcap or .pcapng, up to 70 MB</span>
+        <input id="capturefile" name="capturefile" type="file" accept=".pcap,.pcapng,.cap" required>
+      </label>
+      <label class="own" for="from_my_pc">
+        <input id="from_my_pc" name="from_my_pc" type="checkbox" value="on">
+        <span>This capture is from my PC — treat my private/loopback IPs as local, so my own traffic is not reported as an inbound attack (DoS, port scan).</span>
+      </label>
+      <button class="btn primary" type="submit">Analyze capture</button>
+    </form>
+    <form class="sample" method="post" action="{{ url_for('use_sample_browsing') }}">
+      <button class="btn quiet" type="submit">No capture handy? Open the sample browsing report</button>
+    </form>
+    <form class="sample" method="post" action="{{ url_for('use_sample_capture') }}">
+      <button class="btn quiet" type="submit">Analyze the sample attack capture</button>
+    </form>
+    <p class="fine">Attack detection reads only addresses, ports, sizes and TCP flags. The traffic report also reads the parts that are not
+      encrypted: site names, DNS lookups and plain-HTTP requests. Encrypted content is never read, passwords are masked before
+      anything is stored, and the capture file itself is never saved. Only analyze your own traffic or traffic you have permission to inspect.</p>
+
+    {% else %}
+    <p class="empty">Choose one of the options above to continue.</p>
+    {% endif %}
+  </div>
+
+  <figure class="excerpt">
+{% if kind == 'website' %}
+<pre>203.0.113.10 - - [14/Nov/2026:09:20:01 +0000] "GET /products?id=<mark>1' OR '1'='1</mark> HTTP/1.1" 500 912 "-" "<mark>sqlmap/1.7</mark>"
+198.51.100.30 - - [14/Nov/2026:09:55:08 +0000] "GET /search?q=<mark>&lt;script&gt;alert(1)</mark> HTTP/1.1" 200 1204 "-" "Mozilla/5.0"
+192.0.2.44 - - [14/Nov/2026:09:10:03 +0000] "GET <mark>/.env</mark> HTTP/1.1" 404 312 "-" "Mozilla/5.0"</pre>
+    <figcaption>Three website requests. SentryLog looks at the address, the page asked for and the browser name in each line.</figcaption>
+{% elif kind == 'capture' %}
+<pre>Source          Dest         Info
+<mark>203.0.113.50</mark>   192.168.1.5  40000 &rarr; <mark>22</mark> [SYN]
+<mark>203.0.113.50</mark>   192.168.1.5  40001 &rarr; <mark>23</mark> [SYN]
+<mark>203.0.113.50</mark>   192.168.1.5  40002 &rarr; <mark>25</mark> [SYN]</pre>
+    <figcaption>What Wireshark shows. SentryLog reads the same packets and checks them with the firewall detectors. Allowed or blocked is guessed from the handshake.</figcaption>
+{% else %}
+<pre>Nov 13 02:14:07 srv01 kernel: [UFW BLOCK] IN=eth0 SRC=<mark>203.0.113.45</mark> DST=10.0.0.5 PROTO=TCP SPT=44321 DPT=<mark>22</mark>
+Nov 13 02:14:15 srv01 kernel: [UFW BLOCK] IN=eth0 SRC=<mark>203.0.113.45</mark> DST=10.0.0.5 PROTO=TCP SPT=51770 DPT=<mark>22</mark>
+Nov 13 02:14:21 srv01 kernel: [UFW BLOCK] IN=eth0 SRC=<mark>203.0.113.45</mark> DST=10.0.0.5 PROTO=TCP SPT=38812 DPT=<mark>22</mark></pre>
+    <figcaption>Three blocked firewall entries. SentryLog reads the source address (SRC) and destination port (DPT) from each line.</figcaption>
+{% endif %}
+  </figure>
+</section>
+{% endblock %}

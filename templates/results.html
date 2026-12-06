@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+{% from "_macros.html" import term, export_menu, level_filter, ask_box %}
+{% set s = r.summary %}
+{% block title %}Analysis of {{ s.source_name }} | SentryLog AI{% endblock %}
+
+{% block nav %}
+<nav aria-label="Sections" class="sections">
+  <a href="#flagged">Flagged addresses</a>
+  {% if r.network %}<a href="#network-wide">Network-wide</a>{% endif %}
+  <a href="#replay">Attack replay</a>
+  <a href="#actions">Recommended actions</a>
+  <a href="#report">Report</a>
+  <a href="#ask">Ask</a>
+</nav>
+{% endblock %}
+
+{% block content %}
+<section class="head">
+  <div class="head-row">
+    <h1>Analysis of <span class="mono">{{ s.source_name }}</span></h1>
+    {{ export_menu(url_for('export_csv', rid=r.id), url_for('export_json', rid=r.id),
+                   url_for('report_download', rid=r.id), "Findings table for Excel (CSV)") }}
+  </div>
+  <dl class="figures">
+    <div><dt>{{ term("Events", "Event") }} parsed</dt><dd>{{ s.total_events }}</dd></div>
+    <div><dt>Flagged addresses</dt><dd>{{ s.flagged }}</dd></div>
+    <div><dt>Suspicious events</dt><dd>{{ s.suspicious_events }}</dd></div>
+    <div><dt>Activity span</dt><dd>{{ s.span_text }}</dd></div>
+  </dl>
+  {% if r.stand_ins %}
+  <p class="notice">Some parts are running in a simplified mode ({{ r.stand_ins|join(', ') }}), so the results may be shorter than usual.</p>
+  {% endif %}
+  {% if r.capture %}
+  <p class="notice">Built from a Wireshark capture ({{ r.capture.format }}): {{ r.capture.packets_read }} packets read, {{ r.capture.events }} turned into events. A capture is not a firewall log, so "allowed" and "blocked" are guessed from the TCP handshake (a connection attempt with no reply counts as blocked).
+    {% set skipped = r.capture.skipped_responses + r.capture.skipped_ipv6 + r.capture.skipped_other + r.capture.skipped_damaged %}
+    Not used: {{ skipped }} packets (replies, IPv6, unsupported or damaged).
+    {% if r.capture.truncated_file %}The file looks cut off or damaged, so only the readable part was analyzed.{% endif %}
+    {% if r.capture.capped %}Only the first {{ r.capture.events }} events were analyzed because the capture is very large.{% endif %}</p>
+  {% endif %}
+  {% if r.traffic and r.traffic.insecure and r.traffic.insecure.logins %}
+  <div class="alert-box" role="alert">
+    <h2 class="inline-h">&#9888; {{ r.traffic.insecure.logins|length }} password(s) were sent without encryption in this capture</h2>
+    <p>Anyone on the same network could have read {{ 'it' if r.traffic.insecure.logins|length == 1 else 'them' }}.
+      The passwords are hidden in SentryLog, but the real ones were exposed: change them.
+      <a href="{{ url_for('traffic_page', rid=r.id) }}#insecure">See which logins were exposed</a>.</p>
+  </div>
+  {% endif %}
+  {% if r.traffic %}
+  <div class="traffic-cta">
+    <p><strong>Traffic report:</strong> which websites were visited, trackers, unencrypted passwords,
+      a world map of where the data went, and more.</p>
+    <a class="btn primary" href="{{ url_for('traffic_page', rid=r.id) }}">Open traffic report</a>
+  </div>
+  {% elif r.traffic_error %}
+  <p class="notice">The traffic report could not be built for this capture ({{ r.traffic_error }}). The attack analysis below is unaffected.</p>
+  {% endif %}
+  <p><a class="btn quiet" href="{{ url_for('index') }}">Analyze another log</a></p>
+</section>
+
+<section id="flagged" aria-labelledby="flagged-h">
+  <h2 id="flagged-h">Flagged addresses</h2>
+  {% if r.flagged %}
+  <p class="sub">Most dangerous first. The {{ term("risk", "Risk") }} comes from SentryLog's rules, not from the AI.
+    Click a column name to sort. Underlined words explain themselves when you point at them.</p>
+  {{ level_filter("flagged-table", "addresses") }}
+  <div class="table-scroll">
+  <table class="flags sortable" id="flagged-table">
+    <thead>
+      <tr><th scope="col">Source</th><th scope="col">Attack type</th><th scope="col" class="num">Events</th><th scope="col">Ports</th><th scope="col">Risk</th><th scope="col" data-nosort>Why it was flagged</th></tr>
+    </thead>
+    <tbody>
+    {% for f in r.flagged %}
+      <tr class="risk-{{ f.risk_level }}" data-level="{{ f.risk_level }}">
+        <th scope="row" class="mono" data-sort="{{ f.ip|ipkey }}">{{ f.ip }}</th>
+        <td>{{ term(f.attack_label, f.attack_type) }}</td>
+        <td class="num">{{ f.hit_count }}</td>
+        <td data-sort="{{ f.ports|length }}">
+          {% if f.ports|length <= 3 %}{{ f.ports|join(', ') }}
+          {% else %}{{ f.ports[0] }} to {{ f.ports[-1] }} ({{ f.ports|length }} ports){% endif %}
+        </td>
+        <td data-sort="{{ f.risk_score }}"><span class="chip lvl-{{ f.risk_level }}">{{ f.risk_level|capitalize }}</span> <span class="muted">{{ f.risk_score }}/100</span></td>
+        <td>
+          {% if f.why %}<p class="why">{{ f.why }}</p>{% endif %}
+          <details>
+            <summary>Full explanation</summary>
+            <p>{{ f.explanation }}</p>
+            <p class="muted evidence">Evidence: {{ f.evidence }}.</p>
+            <p class="muted">First seen {{ f.first_seen }}, last seen {{ f.last_seen }}.</p>
+            {% if f.severity %}<p class="muted">{{ term("Severity") }}: {{ f.severity }} ({{ term(f.detector_confidence, "Confidence") }}).
+              AI confidence in this explanation: {{ f.ai_confidence or 'n/a' }}{% if f.ai_verified is defined and not f.ai_verified %}, failed the {{ term("evidence check", "Evidence check") }}{% endif %}.</p>{% endif %}
+          </details>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">No attack from a single address was detected in this log.{% if not r.network %} If you expected some, check that the file holds firewall entries with SRC= and DPT= fields.{% endif %}</p>
+  {% endif %}
+</section>
+
+{% if r.network %}
+<section id="network-wide" aria-labelledby="network-h">
+  <h2 id="network-h">Network-wide findings</h2>
+  <p class="sub">These come from many addresses at once, so there is no single address to block.</p>
+  {% for n in r.network %}
+  <article class="rule">
+    <h3>{{ term(n.label, n.type) }} <span class="chip lvl-{{ n.severity|lower }}">{{ n.severity }}</span>{% if n.target %} <span class="muted">&middot; target <span class="mono">{{ n.target }}</span></span>{% endif %}</h3>
+    <p>{{ n.text }} From {{ n.first_seen }} to {{ n.last_seen }}.</p>
+    {% if n.why %}<p class="why"><strong>Why it was flagged:</strong> {{ n.why }}</p>{% endif %}
+    {% if n.top_sources %}<p class="muted">Busiest sources: <span class="mono">{{ n.top_sources|join(', ') }}</span></p>{% endif %}
+    <p class="fix"><strong>What to do:</strong> {{ n.advice }}</p>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section id="replay" aria-labelledby="replay-h">
+  <h2 id="replay-h">{{ term("Attack replay") }}</h2>
+  {% if r.replay.steps %}
+  <p class="sub">Only the suspicious events, oldest first. Shape shows the attack type and color shows the source address.</p>
+  <div class="player">
+    <div class="controls">
+      <button type="button" id="play" class="btn primary">Replay</button>
+      <label class="speed">Speed
+        <select id="speed">
+          <option value="1">1x</option>
+          <option value="3" selected>3x</option>
+          <option value="8">8x</option>
+          <option value="20">20x</option>
+        </select>
+      </label>
+      <label class="scrub"><span class="sr">Position in replay</span>
+        <input type="range" id="scrub" min="0" max="{{ r.replay.steps|length }}" value="{{ r.replay.steps|length }}">
+      </label>
+      <output id="clock" class="clock" for="scrub"></output>
+    </div>
+    <svg id="replay-plot" viewBox="0 0 960 340" role="img" aria-label="Plot of suspicious events: time on the horizontal axis, destination port on the vertical axis. A detailed list follows below."></svg>
+    <ul id="legend" class="legend"></ul>
+    <ol id="feed" class="feed" aria-label="Most recent events in the replay"></ol>
+  </div>
+  <script id="replay-data" type="application/json">{{ r.replay|tojson }}</script>
+
+  <h3>{{ term("Phases", "Phase") }}</h3>
+  <p class="sub">A new phase starts when an address goes quiet for more than two minutes. Click a column name to sort.</p>
+  <div class="table-scroll">
+  <table class="phases sortable">
+    <thead>
+      <tr><th scope="col">Source</th><th scope="col">Attack type</th><th scope="col">Started</th><th scope="col">Ended</th><th scope="col">Events</th><th scope="col">Ports</th></tr>
+    </thead>
+    <tbody>
+    {% for p in r.replay.phases %}
+      <tr>
+        <th scope="row" class="mono" data-sort="{{ p.ip|ipkey }}">{{ p.ip }}</th>
+        <td>{{ term(p.label, p.attack_type) }}</td>
+        <td class="num">{{ p.start_clock }}</td>
+        <td class="num">{{ p.end_clock }}</td>
+        <td class="num">{{ p.count }}</td>
+        <td data-sort="{{ p.ports|length }}">{% if p.ports|length <= 3 %}{{ p.ports|join(', ') }}{% else %}{{ p.ports[0] }} to {{ p.ports[-1] }} ({{ p.ports|length }} ports){% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty">There is nothing to replay because no suspicious activity was flagged.</p>
+  {% endif %}
+</section>
+
+<section id="actions" aria-labelledby="actions-h">
+  <h2 id="actions-h">Recommended actions</h2>
+  {% if r.rules %}
+  <p class="warn-note">Nothing here has been applied to your firewall. Check each address before you run a command, because blocking your own gateway or monitoring host will cut you off.</p>
+  {% for rule in r.rules %}
+  {% set who = rule.target if rule.direction == 'out' and rule.target else rule.ip %}
+  <article class="rule">
+    <h3><span class="mono">{{ rule.ip }}</span> <span class="muted">{{ rule.attack_label }}</span></h3>
+    {% if rule.direction == 'out' and rule.ufw %}<p>Stop <span class="mono">{{ rule.ip }}</span> sending data out to <span class="mono">{{ rule.target }}</span>:</p>{% endif %}
+    {% if rule.caution %}<p class="caution">{{ rule.caution }}</p>{% endif %}
+    {% if rule.ufw %}
+    <p class="cmd-label">Linux, {{ term("ufw") }}</p>
+    <div class="cmd">
+      <code id="ufw-{{ loop.index }}">{{ rule.ufw }}</code>
+      <button type="button" class="btn small" data-copy="ufw-{{ loop.index }}" aria-label="Copy the ufw command for {{ who }}">Copy</button>
+    </div>
+    {% endif %}
+    {% if rule.iptables %}
+    <p class="cmd-label">Linux, {{ term("iptables") }}</p>
+    <div class="cmd">
+      <code id="ipt-{{ loop.index }}">{{ rule.iptables }}</code>
+      <button type="button" class="btn small" data-copy="ipt-{{ loop.index }}" aria-label="Copy the iptables command for {{ who }}">Copy</button>
+    </div>
+    {% endif %}
+    {% if rule.windows %}
+    <p class="cmd-label">Windows, {{ term("netsh") }} (run as Administrator)</p>
+    <div class="cmd">
+      <code id="win-{{ loop.index }}">{{ rule.windows }}</code>
+      <button type="button" class="btn small" data-copy="win-{{ loop.index }}" aria-label="Copy the Windows command for {{ who }}">Copy</button>
+    </div>
+    {% endif %}
+    {% if rule.advice %}<p class="fix"><strong>Important:</strong> {{ rule.advice }}</p>{% endif %}
+  </article>
+  {% endfor %}
+  {% else %}
+  <p class="empty">No block rules are suggested for this log.</p>
+  {% endif %}
+</section>
+
+<section id="report" aria-labelledby="report-h">
+  <h2 id="report-h">Security report</h2>
+  <p class="sub">The same findings in a form you can hand in or file.</p>
+  <p><a class="btn primary" href="{{ url_for('report_download', rid=r.id) }}">Download report (.md)</a></p>
+  <pre class="report">{{ r.report_md }}</pre>
+</section>
+{{ ask_box(r.id) }}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='replay.js') }}"></script>
+<script src="{{ url_for('static', filename='copy.js') }}"></script>
+{% endblock %}

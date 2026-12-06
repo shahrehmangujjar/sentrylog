@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}AI status | SentryLog AI{% endblock %}
+{% block content %}
+<section class="head">
+  <h1>AI status</h1>
+  <p class="sub">SentryLog tries Groq first, then local Llama, then built-in rules. This page tests each one right now (it sends one tiny test request to Groq).</p>
+
+  {% for key, title in (('groq', 'Groq (fast cloud model)'), ('ollama', 'Local Llama (Ollama)')) %}
+  {% set p = st[key] %}
+  <div class="tl-card status-card {{ 'is-ok' if p.ok else 'is-down' }}">
+    <dl class="tl-rows">
+      <div><dt>{{ title }}</dt><dd><strong class="status-word">{{ 'Working' if p.ok else 'Not working' }}</strong></dd></div>
+      <div class="stack"><dt>Details</dt><dd>{{ p.detail }}</dd></div>
+    </dl>
+  </div>
+  {% endfor %}
+
+  {% if not st.groq.ok and not st.ollama.ok %}
+  <p class="warn-note spaced">Neither AI is available, so the app uses its built-in rules. Everything still works, but fixes are generic and not written by an AI.</p>
+  {% endif %}
+  <p class="spaced"><a class="btn quiet" href="{{ url_for('ai_status_page') }}">Test again</a></p>
+</section>
+{% endblock %}
