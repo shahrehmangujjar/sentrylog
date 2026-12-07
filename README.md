@@ -16,8 +16,6 @@ It reads three kinds of file:
   (websites visited, trackers, passwords sent without encryption, blocklisted servers, a
   world map).
 
-By **Shah Rehman Maqsood**, **Ausaf Haider** and **Ahmad Hassan**.
-
 ### On every result page (new in v6.3)
 
 - **Underlined words explain themselves.** Point at a word such as *Port scan*, *ufw* or
